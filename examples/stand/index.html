@@ -224,7 +224,8 @@ button:hover{border-color:var(--accent)}
     <div>
       <h2>Dots</h2>
       <div class="seg" id="grids">
-        <button type="button" data-g="rings" aria-pressed="true">Rings</button>
+        <button type="button" data-g="scatter" aria-pressed="true">Scatter</button>
+        <button type="button" data-g="rings" aria-pressed="false">Rings</button>
         <button type="button" data-g="fibonacci" aria-pressed="false">Fibonacci</button>
       </div>
       <div class="seg" id="shapes">
@@ -234,7 +235,8 @@ button:hover{border-color:var(--accent)}
       </div>
       <div class="range"><label for="step">Spacing</label><input id="step" type="range" min="0.4" max="2" step="0.05" value="0.5"><output id="stepOut">0.50</output></div>
       <div class="range"><label for="size">Size</label><input id="size" type="range" min="0.15" max="1" step="0.05" value="0.45"><output id="sizeOut">0.45</output></div>
-      <div class="range"><label for="bright">Brightness</label><input id="bright" type="range" min="0.5" max="6" step="0.1" value="3"><output id="brightOut">3.0</output></div>
+      <div class="range"><label for="bright">Brightness</label><input id="bright" type="range" min="0.5" max="6" step="0.1" value="2.9"><output id="brightOut">2.9</output></div>
+      <div class="range"><label for="soft">Softness</label><input id="soft" type="range" min="0" max="1" step="0.1" value="0.5"><output id="softOut">0.5</output></div>
       <div class="range"><label for="fade">Edge fade</label><input id="fade" type="range" min="0" max="0.8" step="0.05" value="0.35"><output id="fadeOut">0.35</output></div>
     </div>
     <div>
@@ -310,7 +312,7 @@ button:hover{border-color:var(--accent)}
   const container = $('globe');
   const state = {
     quality: 'auto', palette: 'a', mode: 'north-up', reduced: false,
-    dots: { grid: 'rings', step: 0.5, size: 0.45, brightness: 3, shape: 'circle', edgeFade: [0, 0.35] },
+    dots: { grid: 'scatter', step: 0.5, size: 0.45, brightness: 2.9, soft: 0.5, shape: 'circle', edgeFade: [0, 0.35] },
     reaction: { enabled: true, height: 0.06, scatter: 0.25, stagger: 0.2, rise: 0.3, settle: 0.6, breathe: 0.3, breatheRate: 0.5, focus: 0, highlight: 0.6 },
     map: { duration: 1.4, poleFade: [66, 76] },
     region: { duration: 0.7, fadeOut: 0.45, strength: 1, twinkle: 0.3 }, fly: 0.9
@@ -390,6 +392,7 @@ button:hover{border-color:var(--accent)}
   slider('step', 2, (v) => setDots({ step: v }));
   slider('size', 2, (v) => setDots({ size: v }));
   slider('bright', 1, (v) => setDots({ brightness: v }));
+  slider('soft', 1, (v) => setDots({ soft: v }));
   slider('fade', 2, (v) => setDots({ edgeFade: [0, v] }));
 
   // Globe / Map switch: the module runs the transition.

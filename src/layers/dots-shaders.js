@@ -23,6 +23,7 @@ uniform vec4 uRegion;      // xyz: wave origin (globe space, unit), w: farthest 
 uniform vec4 uIgnite;      // x: progress 0..1, y: strength 0..1, z: twinkle 0..1, w: country number
 uniform vec2 uMinPx;       // x: smallest dot on screen (device px), y: half the viewport height (device px)
 uniform vec2 uPoleFade;    // map: dots fade out between these latitudes (rad)
+uniform float uSoft;       // 0..1: dots smaller than uMinPx.x fade (keep their area) instead of growing
 ${MORPH_GLSL}
 varying vec2 vUv;
 varying float vAlpha;
@@ -114,7 +115,9 @@ void main() {
   vec3 toCam = normalize(cameraPosition - centre);
   float ndv = dot(facing, toCam);
   vAlpha = smoothstep(uFade.x, uFade.y, ndv) * edge;
-  vUv = position.xy;
+  // Soft: the quad gets a margin so the wider edge is not cut off (vUv keeps the dot at ±0.5).
+  float pad = 1.0 + 0.5 * uSoft;
+  vUv = position.xy * pad;
 
   // Hidden dots (back side, faded out) are moved out of the clip volume: no fragment work.
   if (vAlpha <= 0.001) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -123,6 +126,11 @@ void main() {
   vec4 clipC = projectionMatrix * viewMatrix * vec4(centre, 1.0);
   float px = s * projectionMatrix[1][1] / clipC.w * uMinPx.y;
   float size = s * max(1.0 + grow, uMinPx.x / max(px, 1e-4));
+  // Soft: a dot below the minimum is drawn at the minimum but fainter, so its light matches its
+  // true size. Less contrast between rows of tiny dots means less moiré.
+  float ratio = clamp(px * (1.0 + grow) / uMinPx.x, 0.0, 1.0);
+  vAlpha *= mix(1.0, ratio * ratio, uSoft);
+  size *= pad;
   vec3 world = centre + (ax * position.x + ay * position.y) * size;
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }`;
@@ -134,6 +142,7 @@ uniform vec3 uRegionColor;
 uniform float uBright;    // resting dot brightness multiplier
 uniform float uHighlight;
 uniform float uCorner;    // 0 square .. 0.5 circle
+uniform float uSoft;      // 0..1: wider, softer dot edge (filters the grid against the pixels)
 varying vec2 vUv;
 varying float vAlpha;
 varying float vShade;
@@ -144,7 +153,7 @@ void main() {
   // Rounded box distance field, antialiased by its own screen-space slope.
   vec2 q = abs(vUv) - vec2(0.5 - uCorner);
   float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uCorner;
-  float aa = max(fwidth(d), 1e-4);
+  float aa = max(fwidth(d), 1e-4) * (1.0 + uSoft);
   float cover = clamp(0.5 - d / aa, 0.0, 1.0); // centred on the edge: small dots keep their area
   float a = cover * vAlpha;
   if (a < 0.004) discard;

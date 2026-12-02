@@ -25,6 +25,18 @@ function eachFibonacciNode(step, visit) {
   }
 }
 
+// Fibonacci spiral with every node nudged by a stable random offset (up to `amount` of the
+// step): no rows and no spiral arms, so the grid cannot beat against the pixel grid (moiré).
+function eachScatterNode(step, visit, amount = 0.35) {
+  let seed = 1;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+  eachFibonacciNode(step, (lat, lng) => {
+    const la = Math.max(-89.9, Math.min(89.9, lat + rand() * 2 * amount * step));
+    const lo = lng + (rand() * 2 * amount * step) / Math.max(Math.cos(la * DEG), 0.05);
+    visit(la, ((lo + 540) % 360) - 180);
+  });
+}
+
 // Returns { count, sphere: Float32Array(3n), plane: Float32Array(2n) }.
 export function buildDotGrid(mask, grid, step) {
   const lats = [];
@@ -32,7 +44,8 @@ export function buildDotGrid(mask, grid, step) {
   const visit = (lat, lng) => {
     if (isLand(mask, lat, lng)) { lats.push(lat); lngs.push(lng); }
   };
-  (grid === 'fibonacci' ? eachFibonacciNode : eachRingNode)(step, visit);
+  const nodes = { fibonacci: eachFibonacciNode, scatter: eachScatterNode }[grid] || eachRingNode;
+  nodes(step, visit);
 
   const count = lats.length;
   const sphere = new Float32Array(count * 3);

@@ -16,12 +16,13 @@ export const DEFAULTS = {
     haloWidth: 0.12      // outer atmosphere width in globe radii, PLACEHOLDER
   },
   dots: {
-    grid: 'rings',       // 'rings' (latitude rings, count ∝ cos lat) | 'fibonacci'
+    grid: 'scatter',     // 'scatter' (spiral + small random shift, no moiré; Dasha 2 Dec) | 'rings' (latitude rings) | 'fibonacci'
     step: 0.5,           // deg between neighbouring dots at the high level (Dasha 2 Dec)
     size: 0.45,          // dot diameter as share of the step (Dasha 2 Dec)
     shape: 'circle',     // 'circle' | 'rounded' | 'square', PLACEHOLDER
     minPixels: 1.5,      // smallest dot on screen in device pixels, PLACEHOLDER
-    brightness: 3,       // resting dots: palette.land × this (linear light, lit side), PLACEHOLDER
+    soft: 0.5,           // 0..1: dots smaller than minPixels fade and get a softer edge instead of growing (Dasha 2 Dec)
+    brightness: 2.9,     // resting dots: palette.land × this (linear light, lit side) (Dasha 2 Dec)
     edgeFade: [0.0, 0.35] // dots fade from hidden to full between these n·v values (limb → centre), PLACEHOLDER
   },
   // Dots react to a press or drag (not to hover): the whole land rises on grab, dots leave and

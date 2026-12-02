@@ -36,7 +36,8 @@ export function createDots(config, morph) {
     uMinPx: { value: new Vector2(1, 1) }, // x: min dot size (device px), y: half the viewport height (device px)
     uRegion: { value: new Vector4(0, 0, 1, 0.2) },
     uIgnite: { value: new Vector4() },
-    uRegionColor: { value: new Color() }
+    uRegionColor: { value: new Color() },
+    uSoft: { value: 0 }
   };
   const material = new ShaderMaterial({
     vertexShader: DOTS_VERT,
@@ -78,6 +79,7 @@ export function createDots(config, morph) {
     uniforms.uCorner.value = SHAPES[d.shape] ?? SHAPES.circle;
     uniforms.uMinPx.value.x = d.minPixels;
     uniforms.uBright.value = d.brightness;
+    uniforms.uSoft.value = Math.max(0, Math.min(1, d.soft || 0));
     uniforms.uPoleFade.value.set(cfg.map.poleFade[0] * DEG, cfg.map.poleFade[1] * DEG);
     uniforms.uFade.value.set(d.edgeFade[0], d.edgeFade[1], 0);
     if (!(d.shape in SHAPES)) console.warn(`[globe] dots.shape "${d.shape}" is unknown, using circle.`);
