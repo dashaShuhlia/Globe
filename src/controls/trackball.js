@@ -1,6 +1,8 @@
 // Globe rotation: orientation is a quaternion; two drag models.
 //  'north-up': drag changes view longitude and tilt (no roll), tilt has a rubber-band limit.
 //  'hybrid':   drag is a free trackball (with roll); after release the globe rights itself north-up.
+//  'free':     drag is a free trackball (with roll); the globe stays as released and auto-rotates
+//              around its own (tilted) axis. Fly-to, keys and the map straighten it smoothly.
 // Inertia uses exponential decay; auto-rotate fades back in after idle time.
 // Exposes `grab` (pointer hit on the sphere, in globe space) for the stage 2 dot reaction.
 // Zoom anchor: while zooming, the surface point under the cursor or pinch centre stays under it.
@@ -23,6 +25,8 @@ const DIRECTION_THRESHOLD = 8; // px before a touch drag picks horizontal or ver
 const STALE_MOVE_MS = 80;    // release this long after the last move = no throw
 const REST_SPEED = 0.5;      // deg/s, below this the globe counts as settled
 const RIGHTING_TAU = 0.25;   // s, hybrid: how fast the globe rights itself
+const STRAIGHTEN_TAU = 0.15; // s, free: roll/tilt left over when north-up control takes over
+const IDENTITY = new Quaternion();
 const AUTO_FADE_TAU = 0.8;   // s, auto-rotate fade in
 const TILT_RETURN_TAU = 1.5; // s, tilt eases back to the configured view while auto-rotating
 
@@ -50,7 +54,10 @@ export function createTrackball({ target, element, canvas, getView, getMap, getC
   const map = { pan: 0, vel: 0 };
   const mapFly = { lat: 0, lng: 0 };
   const mapAnchor = { on: false, x: 0, y: 0, lng: 0, lat: 0 };
-  let free = false;          // hybrid: quaternion is the source of truth while true
+  let free = false;          // hybrid / free: quaternion is the source of truth while true
+  // Straightening: when north-up control takes over from a free orientation, the difference
+  // (world-space offset, orientation = offset × north-up) eases to nothing instead of jumping.
+  const straighten = { on: false, q: new Quaternion() };
   let idleTime = Infinity;   // s since the last interaction ended (auto-rotate runs from the start)
   let autoWeight = 1;        // 0..1
   let settled = true;
@@ -63,7 +70,9 @@ export function createTrackball({ target, element, canvas, getView, getMap, getC
 
   function applyParams() {
     viewQuaternion(pos.lat, pos.lng, target.quaternion, qTmpA, qTmpB, AXIS_X, AXIS_Y);
+    if (straighten.on) target.quaternion.premultiply(straighten.q);
   }
+  function isFreeMode() { const m = getConfig().rotation.mode; return m === 'hybrid' || m === 'free'; }
 
   // Lat/lng of the point currently facing the camera.
   function readParams(q, out) {
@@ -104,8 +113,14 @@ export function createTrackball({ target, element, canvas, getView, getMap, getC
   function toParams() {
     if (!free) return;
     readParams(target.quaternion, pos);
+    pos.lat = clampTilt(pos.lat);
     omega.set(0, 0, 0);
     free = false;
+    // Keep the current orientation for now; update() eases the difference away.
+    viewQuaternion(pos.lat, pos.lng, qTarget, qTmpA, qTmpB, AXIS_X, AXIS_Y);
+    straighten.q.copy(target.quaternion).multiply(qTarget.invert());
+    straighten.on = !isReduced();
+    applyParams();
   }
 
   function interact() {
@@ -128,7 +143,10 @@ export function createTrackball({ target, element, canvas, getView, getMap, getC
     pointer.decided = e.pointerType !== 'touch';
     vel.lat = 0; vel.lng = 0; omega.set(0, 0, 0);
     map.vel = 0;
-    if (getConfig().rotation.mode === 'hybrid' && !pointer.lockH && !mapOn) free = true;
+    if (isFreeMode() && !pointer.lockH && !mapOn && !free) {
+      free = true;
+      straighten.on = false; // the current orientation (with any leftover) becomes the free one
+    }
     grab.active = true;
     grab.speed = 0;
     updateGrabHit(e.clientX, e.clientY);
@@ -351,6 +369,12 @@ export function createTrackball({ target, element, canvas, getView, getMap, getC
     }
     const decay = Math.exp(-dt / cfg.rotation.inertiaTau);
     let moving = dragging;
+    if (straighten.on) {
+      straighten.q.slerp(IDENTITY, reduced ? 1 : 1 - Math.exp(-dt / STRAIGHTEN_TAU));
+      if (straighten.q.angleTo(IDENTITY) < 0.0005) straighten.on = false;
+      if (!free) applyParams();
+      moving = true;
+    }
 
     if (flight.active && !dragging) {
       flight.step(dt, pos);
@@ -368,6 +392,16 @@ export function createTrackball({ target, element, canvas, getView, getMap, getC
         target.quaternion.premultiply(qTmpA);
         omega.multiplyScalar(decay);
         moving = true;
+      } else if (cfg.rotation.mode === 'free') {
+        // stays as released; after idle it turns around its own axis like a planet
+        omega.set(0, 0, 0);
+        if (!moving) idleTime += dt;
+        if (!reduced && cfg.rotation.autoRotateSpeed > 0 && idleTime >= cfg.rotation.idleResume) {
+          autoWeight += (1 - autoWeight) * (1 - Math.exp(-dt / AUTO_FADE_TAU));
+          qTmpA.setFromAxisAngle(AXIS_Y, cfg.rotation.autoRotateSpeed * autoWeight * dt * DEG);
+          target.quaternion.multiply(qTmpA); // local Y = the globe's own polar axis
+          moving = true;
+        }
       } else {
         omega.set(0, 0, 0);
         readParams(target.quaternion, pos);
@@ -437,6 +471,7 @@ export function createTrackball({ target, element, canvas, getView, getMap, getC
       if (on === mapOn) return;
       flight.cancel();
       toParams();
+      straighten.on = false; // the map needs the exact north-up orientation (the align flight did it)
       mapOn = on;
       anchor.on = false; mapAnchor.on = false;
       vel.lat = 0; vel.lng = 0; map.vel = 0; omega.set(0, 0, 0);
@@ -475,6 +510,7 @@ export function createTrackball({ target, element, canvas, getView, getMap, getC
     setPosition(lat, lng) {
       flight.cancel();
       free = false;
+      straighten.on = false;
       if (mapOn) { map.pan = clampPan(-lat * DEG); pos.lat = 0; } else pos.lat = clampTilt(lat);
       pos.lng = ((lng + 540) % 360) - 180;
       vel.lat = 0; vel.lng = 0; omega.set(0, 0, 0);

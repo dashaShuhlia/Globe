@@ -24,7 +24,7 @@ import { guessLevel, gpuName, nextLower, createFpsWatch } from './quality.js';
 
 const FRAMES_BEFORE_REVEAL = 2;
 
-export const version = '0.5.1';
+export const version = '0.5.2';
 export { DEFAULTS };
 
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };

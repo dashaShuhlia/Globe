@@ -90,7 +90,7 @@ export const DEFAULTS = {
   },
   view: { lat: 20, lng: 10 }, // initial view centre, PLACEHOLDER
   rotation: {
-    mode: 'north-up',        // 'north-up' | 'hybrid'
+    mode: 'north-up',        // 'north-up' | 'hybrid' (rights itself) | 'free' (stays as released)
     autoRotateSpeed: 4,      // deg/s, PLACEHOLDER
     idleResume: 3,           // s before auto-rotate returns, PLACEHOLDER
     maxTilt: 35,             // deg, PLACEHOLDER

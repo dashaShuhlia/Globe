@@ -1,6 +1,6 @@
 {
   "name": "globe-module",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "description": "Reusable three.js globe module for Webflow and plain sites (R&D).",
   "type": "module",

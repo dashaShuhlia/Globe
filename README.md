@@ -2,7 +2,7 @@
 
 A reusable three.js globe module: a dot-grid globe that unrolls into a flat map, with points, markers and a side panel driven by data (Webflow CMS markup or JSON). Built for Webflow, works on any site.
 
-- Version: **0.5.1** (three.js 0.187.0 bundled, WebGL2, poster fallback without it)
+- Version: **0.5.2** (three.js 0.187.0 bundled, WebGL2, poster fallback without it)
 - Size: `dist/globe.iife.min.js` ≈ 152 KB gzip
 
 ## Files
@@ -21,8 +21,8 @@ Data files in `assets/` are source copies. On a site, host them next to the page
 ## Include
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/dashaShuhlia/Globe@v0.5.1/dist/globe.iife.min.js"
-        integrity="sha384-9tFf5hgWL4oPMTNMhmkP74Eo9mavEfR/S4Ti364sjzFDW9WA7WwmczFMrgFSAJjL"
+<script src="https://cdn.jsdelivr.net/gh/dashaShuhlia/Globe@v0.5.2/dist/globe.iife.min.js"
+        integrity="sha384-LQs1rDW2+tCSWKvmnFwJvVxOEuzJBEs4KBjnepog9MB8o4Tojt8CIz5wo41HNHXt"
         crossorigin="anonymous" defer></script>
 ```
 
