@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Globe: Demo</title>
+<style>
+/*
+VOICE: a quiet demo bench, the globe is the only loud thing.
+IDEA: globe always in view, controls beside it (below it, pinned, on phones).
+LAYOUT: one screen on desktop: stage + scrolling side panel; phone: sticky globe on top.
+*/
+:root{--bg:#0A0E1A;--ink:#E8ECF5;--muted:#9AA3B8;--line:rgba(255,255,255,.12);--panel:rgba(255,255,255,.04);--accent:#5B8CFF}
+:root[data-palette=b]{--bg:#F5F5F2;--ink:#1C1F24;--muted:#5D636E;--line:rgba(0,0,0,.12);--panel:rgba(0,0,0,.03);--accent:#3D63D9}
+:root[data-palette=c]{--bg:#0F1112;--ink:#ECEEEE;--muted:#9AA1A4;--line:rgba(255,255,255,.12);--panel:rgba(255,255,255,.04);--accent:#3EE6C1}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;transition:background .3s;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 16px 8px}
+h1{font-size:17px;margin:0;font-weight:650}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none;font-size:12.5px;color:var(--muted)}
+.legend li{border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+.legend b{color:var(--ink);font-weight:600}
+.wrap{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;padding:0 16px 16px;min-height:0}
+.globe{position:relative;width:100%;height:100%;min-height:420px;border:1px dashed var(--line);border-radius:12px;overflow:hidden}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;gap:14px;align-content:start;overflow:auto;max-height:100%}
+@media(max-width:860px){
+  body{display:block;height:auto}
+  .wrap{display:block;padding:0 12px 16px}
+  .stage-box{position:sticky;top:0;z-index:5;background:var(--bg);padding-bottom:8px}
+  .globe{height:48vh;min-height:300px}
+  .panel{max-height:none;overflow:visible}
+}
+.globe-markers{position:absolute;inset:0;z-index:1;pointer-events:none}
+/* PLACEHOLDER marker look: the designer styles these in Webflow. (0,0) of .marker = the point. */
+.marker{width:0;height:0;cursor:pointer}
+.marker-dot{position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.15),0 0 8px 1px var(--accent);transition:transform .3s ease}
+.marker-label{position:absolute;left:9px;top:-9px;white-space:nowrap;font-size:12px;line-height:18px;color:var(--ink);text-shadow:0 0 6px var(--bg),0 0 2px var(--bg);transition:opacity .3s ease}
+.marker-dot::before{content:"";position:absolute;inset:-9px;border-radius:50%}/* bigger hit area */
+.marker-label{cursor:pointer}
+.marker:hover .marker-label{text-decoration:underline;text-underline-offset:3px}
+.marker[data-globe-active] .marker-dot{transform:scale(1.6)}
+.marker[data-globe-active] .marker-label{font-weight:600}
+.marker[data-globe-active] .marker-dot::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:1px solid var(--accent);animation:marker-pulse 1.8s ease-out infinite}
+@keyframes marker-pulse{from{transform:scale(.6);opacity:.9}to{transform:scale(2.2);opacity:0}}
+@media (prefers-reduced-motion:reduce){.marker[data-globe-active] .marker-dot::after{animation:none;opacity:.6}}
+.globe[data-globe-state=fallback] .globe-markers{display:none}
+.marker[data-globe-marker-side=left] .marker-label{left:auto;right:9px}
+/* Map view: clip the markers to the map frame (the module gives the inset). */
+.globe[data-globe-view=map] .globe-markers{clip-path:inset(var(--globe-map-inset,0px))}
+/* Side panel (PLACEHOLDER look). Outside the globe element, so scrolling it never turns the globe. */
+.stage-box{position:relative}
+.info{position:absolute;top:12px;right:12px;bottom:12px;width:min(340px,46%);z-index:4;display:flex;flex-direction:column;background:color-mix(in srgb,var(--bg) 94%,transparent);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.35);opacity:0;visibility:hidden;transform:translateX(16px);transition:opacity .3s ease,transform .3s ease,visibility 0s linear .3s}
+.info[data-globe-panel-state=open]{opacity:1;visibility:visible;transform:none;transition:opacity .3s ease,transform .3s ease}
+.info-close{position:absolute;top:8px;right:8px;width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:18px;line-height:1;cursor:pointer;z-index:1}
+.info-scroll{overflow:auto;overscroll-behavior:contain;padding:14px 16px 18px;flex:1}
+.info [data-globe-panel-item]{display:none}
+.info [data-globe-panel-item][data-globe-active]{display:block}
+.info-photo{aspect-ratio:16/10;border-radius:8px;background:repeating-linear-gradient(45deg,var(--panel),var(--panel) 8px,transparent 8px,transparent 16px);border:1px dashed var(--line);display:grid;place-items:center;color:var(--muted);font-size:12px;margin-bottom:12px}
+.info h3{margin:0 40px 8px 0;font-size:18px}
+.info .rich h4{margin:12px 0 4px;font-size:14px}
+.info .rich p{margin:0 0 8px;color:var(--muted)}
+.info .rich a{color:var(--accent)}
+@media(max-width:860px){
+  .info{top:auto;left:8px;right:8px;bottom:16px;width:auto;height:55%;transform:translateY(16px)}
+}
+@media (prefers-reduced-motion:reduce){.info{transition:none}}
+.globe-canvas{opacity:0;transition:opacity .6s ease;cursor:grab}
+.globe[data-globe-dragging] .globe-canvas{cursor:grabbing}
+.globe[data-globe-state=ready] .globe-canvas{opacity:1}
+.poster{position:absolute;inset:0;display:grid;place-items:center;transition:opacity .6s ease}
+.globe[data-globe-state=ready] .poster{opacity:0;pointer-events:none}
+.poster-ph{width:min(70%,60vh);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;text-align:center;padding:20px;
+  background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--accent) 35%,transparent),transparent 70%),var(--panel);
+  border:2px dashed color-mix(in srgb,var(--accent) 60%,transparent);color:var(--muted);font-size:13px}
+.poster-ph b{display:block;color:var(--ink);font-size:15px}
+.hint{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:rgba(0,0,0,.45);color:#fff;font-size:18px;font-weight:600;opacity:0;transition:opacity .25s;pointer-events:none;z-index:3}
+.globe[data-globe-hint=zoom] .hint{opacity:1}
+.globe[data-globe-platform=mac] [data-hint=other],.globe[data-globe-platform=other] [data-hint=mac]{display:none}
+.touch-hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font-size:13px;white-space:nowrap;pointer-events:none;z-index:2;display:none}
+.globe[data-globe-touch=idle] .touch-hint{display:block}
+.done-btn{position:absolute;left:12px;bottom:12px;z-index:3;display:none;background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+.globe[data-globe-touch=active] .done-btn{display:block}
+.globe[data-globe-touch=active]{outline:2px solid var(--accent);outline-offset:-2px}
+.zoom-btns{position:absolute;right:12px;bottom:12px;display:grid;gap:6px;z-index:2}
+.zoom-btns button{width:40px;height:40px;padding:0;font-size:20px;line-height:1;background:rgba(0,0,0,.45);color:#fff;border-color:rgba(255,255,255,.25)}
+.zoom-btns button[disabled]{opacity:.35;cursor:default}
+.globe:focus{outline:none}.globe:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.view-switch{position:absolute;right:12px;top:12px;z-index:3;display:flex;padding:3px;gap:3px;border-radius:999px;background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.2)}
+/* While the panel is open the corner controls move left of it. */
+.view-switch,.zoom-btns{transition:right .4s ease}
+.globe[data-globe-panel-open] .view-switch,.globe[data-globe-panel-open] .zoom-btns{right:calc(min(340px,46%) + 24px)}
+@media(max-width:860px){.globe[data-globe-panel-open] .view-switch{right:12px}.globe[data-globe-panel-open] .zoom-btns{right:12px;bottom:calc(55% + 24px)}}
+.view-switch button{min-height:30px;padding:4px 14px;border:0;border-radius:999px;color:#fff;font-weight:600}
+.view-switch button[aria-pressed=true]{background:var(--accent)}
+.hud{position:absolute;left:10px;top:10px;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,.5);color:#fff;font:11px/1.4 ui-monospace,Menlo,monospace;pointer-events:none;z-index:2;white-space:pre}
+.panel h2{font-size:11px;letter-spacing:.06em;text-transform:uppercase;margin:0 0 6px;color:var(--muted);font-weight:600}
+.row{display:flex;align-items:center;gap:8px;min-height:30px;margin-top:4px}
+input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--accent)}
+button{font:inherit;font-size:13px;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-height:34px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;margin-top:4px}
+.cms-info{margin:6px 0 4px;color:var(--muted);font-size:12px}
+.cms-list{display:grid;gap:2px}
+.cms-list [data-globe-point]{padding:6px 8px;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.cms-list [data-globe-point][data-globe-active]{border-color:var(--accent);background:var(--panel)}
+.seg button[aria-pressed=true]{background:var(--accent);color:#fff;border-color:var(--accent)}
+.range{display:grid;grid-template-columns:96px 1fr 38px;align-items:center;gap:6px;min-height:28px;font-size:13px}
+.range input{width:100%;accent-color:var(--accent)}
+.range output{font:11px ui-monospace,Menlo,monospace;color:var(--muted);text-align:right}
+</style>
+</head>
+<body>
+<header>
+  <h1>Globe demo</h1>
+  <ul class="legend">
+    <li><b>Drag</b> rotate</li>
+    <li><b>Hold</b> land lifts</li>
+    <li><b>Ctrl/⌘ + scroll</b> zoom to cursor</li>
+    <li><b>Phone</b> tap, then pinch</li>
+    <li><b>Globe / Map</b> unrolls the globe</li>
+  </ul>
+</header>
+
+<div class="wrap">
+  <div class="stage-box">
+    <div class="globe" id="globe" tabindex="0" aria-label="PLACEHOLDER: Interactive globe. Arrow keys rotate, plus and minus zoom.">
+      <div class="poster" id="poster">
+        <div class="poster-ph"><span><b>PLACEHOLDER: poster</b>Shown when the device cannot draw the globe</span></div>
+      </div>
+      <div class="hud" id="hud"></div>
+      <!-- Markers: a second Collection List of "Globe points" inside the globe block in Webflow.
+           data-globe-marker = {Slug}; the module places, fades and blurs them. Text = {Name}. -->
+      <div class="globe-markers" aria-hidden="true">
+        <div class="marker" data-globe-marker="berlin"><span class="marker-dot"></span><span class="marker-label">Berlin</span></div>
+        <div class="marker" data-globe-marker="new-delhi"><span class="marker-dot"></span><span class="marker-label">New Delhi</span></div>
+        <div class="marker" data-globe-marker="singapore"><span class="marker-dot"></span><span class="marker-label">Singapore</span></div>
+        <div class="marker" data-globe-marker="canberra"><span class="marker-dot"></span><span class="marker-label">Canberra</span></div>
+        <div class="marker" data-globe-marker="brasilia"><span class="marker-dot"></span><span class="marker-label">Brasília</span></div>
+        <div class="marker" data-globe-marker="ottawa"><span class="marker-dot"></span><span class="marker-label">Ottawa</span></div>
+        <div class="marker" data-globe-marker="dubai"><span class="marker-dot"></span><span class="marker-label">Dubai</span></div>
+      </div>
+      <!-- Globe / Map switch (draft: the real morph comes in stage 5). -->
+      <div class="view-switch" id="viewSwitch" role="group" aria-label="View">
+        <button type="button" data-v="0" aria-pressed="true">Globe</button>
+        <button type="button" data-v="1" aria-pressed="false">Map</button>
+      </div>
+      <!-- Zoom hint: text comes from Webflow; the module only toggles data-globe-hint on the container. -->
+      <div class="hint" aria-hidden="true">
+        <span data-hint="mac">PLACEHOLDER: Use ⌘ + scroll to zoom the globe</span>
+        <span data-hint="other">PLACEHOLDER: Use Ctrl + scroll to zoom the globe</span>
+      </div>
+      <!-- Touch hints: shown by CSS from data-globe-touch="idle|active". -->
+      <div class="touch-hint" aria-hidden="true">PLACEHOLDER: Tap to control the globe</div>
+      <button type="button" class="done-btn" data-globe-done>PLACEHOLDER: Done</button>
+      <div class="zoom-btns">
+        <button type="button" data-globe-zoom="in" aria-label="PLACEHOLDER: Zoom in">+</button>
+        <button type="button" data-globe-zoom="out" aria-label="PLACEHOLDER: Zoom out">−</button>
+      </div>
+    </div>
+    <!-- Side panel: in Webflow an aside with a Collection List of "Globe points";
+         item attribute data-globe-panel-item = {Slug}, content = {Name} + {Details} (rich text). -->
+    <aside class="info" data-globe-panel aria-label="PLACEHOLDER: Place details">
+      <button type="button" class="info-close" data-globe-panel-close aria-label="PLACEHOLDER: Close">×</button>
+      <div class="info-scroll" data-globe-panel-scroll>
+        <article data-globe-panel-item="berlin">
+          <div class="info-photo">PLACEHOLDER: photo (inside the rich text)</div>
+          <h3>Berlin</h3>
+          <div class="rich"><h4>PLACEHOLDER: main landmark</h4><p>PLACEHOLDER: short description of the landmark, two or three sentences.</p><p><a href="https://www.google.com/maps?q=52.52,13.4" target="_blank" rel="noopener">Open in Google Maps</a></p></div>
+        </article>
+        <article data-globe-panel-item="new-delhi">
+          <div class="info-photo">PLACEHOLDER: photo (inside the rich text)</div>
+          <h3>New Delhi</h3>
+          <div class="rich"><h4>PLACEHOLDER: main landmark</h4><p>PLACEHOLDER: short description of the landmark, two or three sentences.</p><p><a href="https://www.google.com/maps?q=28.61,77.21" target="_blank" rel="noopener">Open in Google Maps</a></p></div>
+        </article>
+        <article data-globe-panel-item="singapore">
+          <div class="info-photo">PLACEHOLDER: photo (inside the rich text)</div>
+          <h3>Singapore</h3>
+          <div class="rich"><h4>PLACEHOLDER: main landmark</h4><p>PLACEHOLDER: short description of the landmark, two or three sentences.</p><p><a href="https://www.google.com/maps?q=1.35,103.82" target="_blank" rel="noopener">Open in Google Maps</a></p></div>
+        </article>
+        <article data-globe-panel-item="canberra">
+          <div class="info-photo">PLACEHOLDER: photo (inside the rich text)</div>
+          <h3>Canberra</h3>
+          <div class="rich"><h4>PLACEHOLDER: main landmark</h4><p>PLACEHOLDER: short description of the landmark, two or three sentences.</p><p><a href="https://www.google.com/maps?q=-35.28,149.13" target="_blank" rel="noopener">Open in Google Maps</a></p></div>
+        </article>
+        <article data-globe-panel-item="brasilia">
+          <div class="info-photo">PLACEHOLDER: photo (inside the rich text)</div>
+          <h3>Brasília</h3>
+          <div class="rich"><h4>PLACEHOLDER: main landmark</h4><p>PLACEHOLDER: short description of the landmark, two or three sentences.</p><p><a href="https://www.google.com/maps?q=-15.79,-47.88" target="_blank" rel="noopener">Open in Google Maps</a></p></div>
+        </article>
+        <article data-globe-panel-item="ottawa">
+          <div class="info-photo">PLACEHOLDER: photo (inside the rich text)</div>
+          <h3>Ottawa</h3>
+          <div class="rich"><h4>PLACEHOLDER: main landmark</h4><p>PLACEHOLDER: short description of the landmark, two or three sentences.</p><p><a href="https://www.google.com/maps?q=45.42,-75.7" target="_blank" rel="noopener">Open in Google Maps</a></p></div>
+        </article>
+        <article data-globe-panel-item="dubai">
+          <div class="info-photo">PLACEHOLDER: photo (inside the rich text)</div>
+          <h3>Dubai</h3>
+          <div class="rich"><h4>PLACEHOLDER: main landmark</h4><p>PLACEHOLDER: short description of the landmark, two or three sentences.</p><p><a href="https://www.google.com/maps?q=25.2,55.27" target="_blank" rel="noopener">Open in Google Maps</a></p></div>
+        </article>
+      </div>
+    </aside>
+  </div>
+
+  <aside class="panel">
+    <div>
+      <h2>Quality</h2>
+      <div class="seg" id="levels">
+        <button type="button" data-q="auto" aria-pressed="true">Auto</button>
+        <button type="button" data-q="high" aria-pressed="false">High</button>
+        <button type="button" data-q="medium" aria-pressed="false">Medium</button>
+        <button type="button" data-q="low" aria-pressed="false">Low</button>
+      </div>
+    </div>
+    <div>
+      <h2>Palette</h2>
+      <div class="seg" id="palettes">
+        <button type="button" data-p="a" aria-pressed="true">Night</button>
+        <button type="button" data-p="b" aria-pressed="false">Light</button>
+        <button type="button" data-p="c" aria-pressed="false">Graphite</button>
+      </div>
+    </div>
+    <div>
+      <h2>Dots</h2>
+      <div class="seg" id="grids">
+        <button type="button" data-g="rings" aria-pressed="true">Rings</button>
+        <button type="button" data-g="fibonacci" aria-pressed="false">Fibonacci</button>
+      </div>
+      <div class="seg" id="shapes">
+        <button type="button" data-s="circle" aria-pressed="true">Circle</button>
+        <button type="button" data-s="rounded" aria-pressed="false">Rounded</button>
+        <button type="button" data-s="square" aria-pressed="false">Square</button>
+      </div>
+      <div class="range"><label for="step">Spacing</label><input id="step" type="range" min="0.4" max="2" step="0.05" value="0.5"><output id="stepOut">0.50</output></div>
+      <div class="range"><label for="size">Size</label><input id="size" type="range" min="0.15" max="1" step="0.05" value="0.45"><output id="sizeOut">0.45</output></div>
+      <div class="range"><label for="bright">Brightness</label><input id="bright" type="range" min="0.5" max="6" step="0.1" value="3"><output id="brightOut">3.0</output></div>
+      <div class="range"><label for="fade">Edge fade</label><input id="fade" type="range" min="0" max="0.8" step="0.05" value="0.35"><output id="fadeOut">0.35</output></div>
+    </div>
+    <div>
+      <h2>Grab reaction</h2>
+      <div id="liftCtl">
+        <div class="range"><label for="lHeight">Height</label><input id="lHeight" type="range" min="0.005" max="0.1" step="0.005" value="0.06"><output id="lHeightOut">0.060</output></div>
+        <div class="range"><label for="lScatter">Drift</label><input id="lScatter" type="range" min="0" max="1" step="0.05" value="0.25"><output id="lScatterOut">0.25</output></div>
+        <div class="range"><label for="lStagger">Scatter in time</label><input id="lStagger" type="range" min="0" max="1.2" step="0.05" value="0.2"><output id="lStaggerOut">0.20</output></div>
+        <div class="range"><label for="lRise">Rise, s</label><input id="lRise" type="range" min="0.1" max="1.5" step="0.05" value="0.3"><output id="lRiseOut">0.30</output></div>
+        <div class="range"><label for="lSettle">Settle, s</label><input id="lSettle" type="range" min="0.2" max="2.5" step="0.05" value="0.6"><output id="lSettleOut">0.60</output>
+        </div>
+        <div class="range"><label for="lBreathe">Breathe</label><input id="lBreathe" type="range" min="0" max="0.8" step="0.05" value="0.3"><output id="lBreatheOut">0.30</output></div>
+        <div class="range"><label for="lRate">Breaths / s</label><input id="lRate" type="range" min="0.1" max="1.5" step="0.05" value="0.5"><output id="lRateOut">0.50</output></div>
+        <div class="range"><label for="lFocus">Under finger</label><input id="lFocus" type="range" min="0" max="1" step="0.05" value="0"><output id="lFocusOut">0.00</output></div>
+        <div class="range"><label for="lHi">Glow</label><input id="lHi" type="range" min="0" max="1" step="0.05" value="0.6"><output id="lHiOut">0.60</output></div>
+      </div>
+    </div>
+    <div>
+      <h2>Country highlight</h2>
+      <!-- Points come from the CMS list below. -->
+      <div class="range"><label for="hDur">Wave, s</label><input id="hDur" type="range" min="0.2" max="2.5" step="0.05" value="0.7"><output id="hDurOut">0.70</output></div>
+      <div class="range"><label for="hOut">Fade out, s</label><input id="hOut" type="range" min="0.1" max="2" step="0.05" value="0.45"><output id="hOutOut">0.45</output></div>
+      <div class="range"><label for="fly">Fly to, s</label><input id="fly" type="range" min="0.4" max="2.5" step="0.05" value="0.9"><output id="flyOut">0.90</output></div>
+      <div class="range"><label for="hStr">Strength</label><input id="hStr" type="range" min="0.2" max="1" step="0.05" value="1"><output id="hStrOut">1.00</output></div>
+      <div class="range"><label for="hTw">Sparkle</label><input id="hTw" type="range" min="0" max="1" step="0.05" value="0.3"><output id="hTwOut">0.30</output></div>
+    </div>
+    <div>
+      <h2>Map</h2>
+      <div class="range"><label for="mDur">Unroll, s</label><input id="mDur" type="range" min="0.6" max="3" step="0.1" value="1.4"><output id="mDurOut">1.4</output></div>
+      <div class="range"><label for="mPole">Pole fade, °</label><input id="mPole" type="range" min="50" max="85" step="1" value="66"><output id="mPoleOut">66</output></div>
+    </div>
+    <div>
+      <h2>Rotation</h2>
+      <div class="seg" id="modes">
+        <button type="button" data-m="north-up" aria-pressed="true">North up</button>
+        <button type="button" data-m="hybrid" aria-pressed="false">Free + right itself</button>
+      </div>
+      <div class="row"><input type="checkbox" id="reduced"><label for="reduced">Reduced motion</label></div>
+    </div>
+    <div>
+      <h2>CMS points (test markup)</h2>
+      <!-- Same markup as the Webflow Collection List "Globe points": the module reads it on create.
+           Test points: capitals. Dubai has no Sort order: not in the Next/Prev tour, but clickable. -->
+      <div class="seg">
+        <button type="button" id="tourPrev">‹ Prev</button>
+        <button type="button" id="tourNext">Next ›</button>
+      </div>
+      <p class="cms-info" id="cmsInfo" aria-live="polite"></p>
+      <div class="cms-list" data-globe-points role="list">
+        <div role="listitem" data-globe-point data-id="berlin" data-lat="52.52" data-lng="13.40" data-country="DE" data-highlight="true" data-order="1"><div data-globe-label>Berlin</div></div>
+        <div role="listitem" data-globe-point data-id="new-delhi" data-lat="28.61" data-lng="77.21" data-country="IN" data-highlight="true" data-order="2"><div data-globe-label>New Delhi</div></div>
+        <div role="listitem" data-globe-point data-id="singapore" data-lat="1.35" data-lng="103.82" data-country="SG" data-highlight="false" data-order="3"><div data-globe-label>Singapore</div></div>
+        <div role="listitem" data-globe-point data-id="canberra" data-lat="-35.28" data-lng="149.13" data-country="AU" data-highlight="true" data-order="4"><div data-globe-label>Canberra</div></div>
+        <div role="listitem" data-globe-point data-id="brasilia" data-lat="-15.79" data-lng="-47.88" data-country="BR" data-highlight="true" data-order="5"><div data-globe-label>Brasília</div></div>
+        <div role="listitem" data-globe-point data-id="ottawa" data-lat="45.42" data-lng="-75.70" data-country="CA" data-highlight="true" data-order="6"><div data-globe-label>Ottawa</div></div>
+        <div role="listitem" data-globe-point data-id="dubai" data-lat="25.20" data-lng="55.27" data-country="AE" data-highlight="false" data-order=""><div data-globe-label>Dubai</div></div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<!-- Repo version: loads the build and data files from the repository. Serve the repo root over HTTP (e.g. npx serve .) and open /examples/stand/. -->
+<script src="../../dist/globe.iife.min.js"></script>
+<script>
+{
+  // PLACEHOLDER palettes: replace with the designer's colours.
+  const PALETTES = {
+    a: { ocean: '#111833', land: '#3B4C80', glow: '#5B8CFF', highlight: '#9DB8FF' },
+    b: { ocean: '#E3E5E8', land: '#2B2F36', glow: '#8FB3FF', highlight: '#3D63D9' },
+    c: { ocean: '#191C1E', land: '#7D8589', glow: '#3EE6C1', highlight: '#3EE6C1' }
+  };
+  const $ = (id) => document.getElementById(id);
+  const container = $('globe');
+  const state = {
+    quality: 'auto', palette: 'a', mode: 'north-up', reduced: false,
+    dots: { grid: 'rings', step: 0.5, size: 0.45, brightness: 3, shape: 'circle', edgeFade: [0, 0.35] },
+    reaction: { enabled: true, height: 0.06, scatter: 0.25, stagger: 0.2, rise: 0.3, settle: 0.6, breathe: 0.3, breatheRate: 0.5, focus: 0, highlight: 0.6 },
+    map: { duration: 1.4, poleFade: [66, 76] },
+    region: { duration: 0.7, fadeOut: 0.45, strength: 1, twinkle: 0.3 }, fly: 0.9
+  };
+  let activeId = null; // selected CMS point, re-selected after a remount
+  let globe = null;
+
+  function configFromState() {
+    return {
+      landMask: '../../assets/land-mask-1024.png',
+      palette: PALETTES[state.palette],
+      quality: { level: state.quality },
+      dots: state.dots,
+      reaction: state.reaction,
+      region: state.region,
+      map: state.map,
+      countries: { map: '../../assets/countries-1024.png', codes: '../../assets/country-codes.json' },
+      flyTo: { duration: state.fly },
+      rotation: { mode: state.mode },
+      reducedMotion: state.reduced ? true : 'auto'
+    };
+  }
+
+  function mount() {
+    if (globe) globe.destroy();
+    for (const x of $('viewSwitch').children) x.setAttribute('aria-pressed', String(x.dataset.v === '0'));
+    globe = Globe.create(container, configFromState());
+    globe.on('data', (info) => {
+      $('cmsInfo').textContent = `${info.count} points read, ${info.tour} in the tour` + (info.skipped.length ? `, ${info.skipped.length} skipped (see console)` : '');
+    });
+    globe.on('select', (e) => { activeId = e.id; });
+    if (activeId) { const id = activeId; globe.on('ready', () => globe.select(id)); }
+  }
+
+  // One handler for every segmented control: marks the pressed button, passes its value on.
+  function segment(id, attr, apply) {
+    $(id).addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      for (const x of $(id).children) x.setAttribute('aria-pressed', String(x === b));
+      apply(b.dataset[attr]);
+    });
+  }
+  function slider(id, digits, apply) {
+    $(id).addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      $(id + 'Out').textContent = v.toFixed(digits);
+      apply(v);
+    });
+  }
+  function setDots(partial) {
+    Object.assign(state.dots, partial);
+    globe.setConfig({ dots: { ...state.dots } });
+  }
+  function setReaction(partial) {
+    Object.assign(state.reaction, partial);
+    globe.setConfig({ reaction: { ...state.reaction } });
+  }
+
+  segment('levels', 'q', (v) => { state.quality = v; mount(); }); // fresh start, so auto probes again
+  segment('palettes', 'p', (v) => {
+    state.palette = v;
+    document.documentElement.dataset.palette = v;
+    globe.setConfig({ palette: PALETTES[v] });
+  });
+  segment('grids', 'g', (v) => setDots({ grid: v }));
+  segment('shapes', 's', (v) => setDots({ shape: v }));
+  segment('modes', 'm', (v) => { state.mode = v; globe.setConfig({ rotation: { mode: v } }); });
+  $('tourPrev').addEventListener('click', () => globe.prev());
+  $('tourNext').addEventListener('click', () => globe.next());
+  document.querySelector('[data-globe-points]').addEventListener('click', (e) => {
+    const item = e.target.closest('[data-globe-point]');
+    if (item) globe.select(item.dataset.id);
+  });
+  $('reduced').addEventListener('change', (e) => { state.reduced = e.target.checked; globe.setConfig(configFromState()); });
+
+  slider('step', 2, (v) => setDots({ step: v }));
+  slider('size', 2, (v) => setDots({ size: v }));
+  slider('bright', 1, (v) => setDots({ brightness: v }));
+  slider('fade', 2, (v) => setDots({ edgeFade: [0, v] }));
+
+  // Globe / Map switch: the module runs the transition.
+  segment('viewSwitch', 'v', (v) => { globe.setView(v === '1' ? 'map' : 'globe'); });
+  slider('lHeight', 3, (v) => setReaction({ height: v }));
+  slider('lScatter', 2, (v) => setReaction({ scatter: v }));
+  slider('lStagger', 2, (v) => setReaction({ stagger: v }));
+  slider('lRise', 2, (v) => setReaction({ rise: v }));
+  slider('lSettle', 2, (v) => setReaction({ settle: v }));
+  slider('lBreathe', 2, (v) => setReaction({ breathe: v }));
+  slider('lRate', 2, (v) => setReaction({ breatheRate: v }));
+  slider('lFocus', 2, (v) => setReaction({ focus: v }));
+  slider('lHi', 2, (v) => setReaction({ highlight: v }));
+
+  function setRegion(partial) {
+    Object.assign(state.region, partial);
+    globe.setConfig({ region: { ...state.region } });
+  }
+  function setMap(partial) {
+    Object.assign(state.map, partial);
+    globe.setConfig({ map: { ...state.map } });
+  }
+  slider('mDur', 1, (v) => setMap({ duration: v }));
+  slider('mPole', 0, (v) => setMap({ poleFade: [v, v + 10] }));
+  slider('hDur', 2, (v) => setRegion({ duration: v }));
+  slider('hOut', 2, (v) => setRegion({ fadeOut: v }));
+  slider('fly', 2, (v) => { state.fly = v; globe.setConfig({ flyTo: { duration: v } }); });
+  slider('hStr', 2, (v) => setRegion({ strength: v }));
+  slider('hTw', 2, (v) => setRegion({ twinkle: v }));
+
+
+  // HUD: polled, so it does not add work to the globe's frame.
+  setInterval(() => {
+    const s = globe && globe.getStats();
+    $('hud').textContent = s ? `${s.fps} fps · ${s.quality} · ${s.dots} dots` : 'poster';
+  }, 500);
+
+  mount();
+}
+</script>
+</body>
+</html>
