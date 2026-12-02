@@ -21,7 +21,7 @@ Data files in `assets/` are source copies. On a site, host them next to the page
 ## Include
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/Tides-Agency/Globe@v0.5.0/dist/globe.iife.min.js"
+<script src="https://cdn.jsdelivr.net/gh/dashaShuhlia/Globe@v0.5.0/dist/globe.iife.min.js"
         integrity="sha384-XK+v3m6cgQpjYpCYT/DcE4YNgBgCt4qfGX/RIsiJl35VvS6g6v2o9qVhFG3D035+"
         crossorigin="anonymous" defer></script>
 ```
